@@ -139,7 +139,7 @@
         }
 
         .input-area {
-            background-color: rgb(var(--v-theme-surface));
+            background-color: rgb(var(--v-theme-background));
             display: flex;
             padding-inline: 21.5px;
             margin-inline: 21.5px;
@@ -151,7 +151,8 @@
 
             .input-panel {
                 flex: 1;
-                border-top: 5px solid rgb(var(--v-theme-surface));
+                background-color: rgb(var(--v-theme-surface));
+                border-top: 5px solid rgb(var(--v-theme-background));
                 max-width: 1280px;
                 border-radius: 5px;
                 margin: 0 auto;
@@ -169,6 +170,11 @@
             .input-icon {
                 margin: 0 10px 34px 10px;
                 /* top left bot right*/
+            }
+
+            /* gear/send buttons: surface-variant so they stand out on both themes */
+            .input-icon.v-btn {
+                background-color: rgb(var(--v-theme-surface-variant)) !important;
             }
         }
 
