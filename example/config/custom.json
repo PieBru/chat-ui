@@ -1,0 +1,13 @@
+{
+    "chatbotStore": {
+        "apiKey": "none",
+        "url": "http://localhost:8090",
+        "path": "/v1/chat/completions",
+        "model": "default"
+    },
+    "defaultChoiceStore": {
+        "url": ["http://localhost:8090"],
+        "path": ["/v1/chat/completions"],
+        "model": ["default"]
+    }
+}
