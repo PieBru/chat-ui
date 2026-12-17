@@ -11,7 +11,6 @@
   - Vuetify: https://github.com/vuetifyjs/vuetify
   - Pinia: https://github.com/vuejs/pinia
   - md-editor-v3: https://github.com/imzbf/md-editor-v3
-  - lottie-web: https://github.com/airbnb/lottie-web
   - vuedraggable: https://github.com/SortableJS/vue.draggable.next
   - mammoth: https://github.com/mwilliamson/mammoth.js
 
@@ -99,8 +98,7 @@
     <link href="https://cdn.jsdelivr.org/npm/md-editor-v3/lib/style.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.org/npm/md-editor-v3/lib/umd/index.js"></script>
 
-    <!-- Lottie -->
-    <script src="https://cdn.jsdelivr.org/npm/lottie-web/build/player/lottie.min.js"></script>
+    <!-- Lottie removed in this fork (empty state is static now) -->
     <!-- Docx mammoth -->
     <script src="https://cdn.jsdelivr.org/npm/mammoth/mammoth.browser.js"></script>
 
@@ -110,8 +108,6 @@
 
     <script>
         window.onload = function () {
-            const lottie = document.getElementById('lottie');
-            if (lottie) lottie.style.display = 'block';
             document.getElementById('loading').style.display = 'none';
         };
     </script>
@@ -136,12 +132,6 @@
             width: 960px;
             max-width: 100vw;
             max-height: calc(70vh + 3rem);
-        }
-
-        #lottie {
-            display: none;
-            height: calc(99vh - 50px);
-            max-height: calc(100% - 100px);
         }
 
         .left-icon {
@@ -325,12 +315,6 @@
     <div id="app" v-cloak>
         <v-app>
             <v-container v-show="messageStore.conversation.length === 0">
-                <div id="lottie" class="text-center text-h5">
-                    <a href="https://github.com/AI-QL/chat-ui" style="color: #1867C0"
-                        class="font-weight-bold text-decoration-none" target="_blank">
-                        <v-icon class="mb-2">mdi-github</v-icon>
-                        {{$t('$vuetify.dataIterator.title')}}</a>
-                </div>
             </v-container>
             <v-container v-show="messageStore.conversation.length > 0" class="chat-bot">
                 <tuui-chat-box :messages="messageStore.conversation" :size="settingStore.avatarSize"
@@ -2575,23 +2559,14 @@
                     });
                 };
 
-                const initLottie = () => {
-                    lottie.loadAnimation({
-                        container: document.getElementById('lottie'), // the dom element that will contain the animation
-                        renderer: 'svg',
-                        loop: true,
-                        autoplay: true,
-                        path: 'https://gcore.jsdelivr.net/gh/AI-QL/chat-ui/lottie.json' // the path to the animation json
-                    });
-                };
-
-                onMounted(async () => {
-                    initLottie();
+                const onMountedResize = () => {
                     agentStore.initAgent();
                     resizeAvatar()
                     window.onresize = () => resizeAvatar()
                     resizeInputBox()
-                });
+                };
+
+                onMounted(onMountedResize);
 
                 const resizeInputBox = () => {
                     const inputBox = document.querySelector(".input-box");
