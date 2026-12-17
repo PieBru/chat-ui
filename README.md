@@ -6,6 +6,26 @@
 [![Docker Pulls](https://img.shields.io/docker/pulls/aiql/chat-ui.svg)](https://hub.docker.com/repository/docker/aiql/chat-ui/tags?page=1&ordering=last_updated)
 [![LICENSE](https://img.shields.io/github/license/AI-QL/chat-ui)](https://github.com/AI-QL/chat-ui/blob/main/LICENSE)
 
+## Fork additions (PieBru/chat-ui)
+
+All features live in the same single `index.html` — no build step, still one file plus CDN deps.
+
+- **Browser-native MCP**: configure MCP servers (Streamable HTTP) in Interface Configuration
+  ("MCP Servers" section, Connect button). JSON-RPC 2.0 client with JSON + SSE response handling;
+  tools flow into requests and tool calls execute in-page (the existing agentic loop, now
+  desktop-free). Toggle "MCP" in the Advanced panel. Servers needing stdio transport still
+  require a local proxy exposing Streamable HTTP.
+- **Endpoint profiles**: save the current connection settings under a name ("Endpoint Profiles"
+  section) and switch between endpoints from the same dialog.
+- **Skills**: instruction packs injected as a system message at request time (never stored in the
+  conversation). Manage in Interface Configuration ("Skills"), pick one per chat via the
+  "Skill" selector in the Advanced panel.
+- **Fixes**: settings expansion panels are independently expandable (`multiple`); MCP tool loading
+  no longer throws when no servers are configured; the MCP UI now updates reactively after
+  connecting.
+
+See `example/config/custom.json` for a config-file profile example.
+
 The UI of Chat is becoming increasingly complex, often encompassing an entire front-end project along with deployment solutions.
 
 This repository aims to construct the entire front-end UI using a single HTML file, aiming for a minimalist approach to create a chatbot.
