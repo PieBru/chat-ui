@@ -645,6 +645,27 @@
                             </v-expansion-panel>
                         </v-expansion-panels>
 
+                        <!-- MCP servers (Streamable HTTP) -->
+                        <v-row class="px-3 mt-2 mb-1" align="center">
+                            <v-col cols="12" class="text-subtitle-2 px-0 pb-0">MCP Servers (Streamable HTTP)</v-col>
+                            <template v-for="(server, idx) in mcpHttpStore.servers" :key="idx">
+                                <v-col cols="4" class="py-1">
+                                    <!-- shortcut: renaming a connected server needs Connect to re-map window.mcpServers -->
+                                    <v-text-field density="compact" variant="outlined" label="Name" v-model="server.name" hide-details></v-text-field>
+                                </v-col>
+                                <v-col cols="7" class="py-1">
+                                    <v-text-field density="compact" variant="outlined" label="URL" v-model="server.url" hide-details></v-text-field>
+                                </v-col>
+                                <v-col cols="1" class="py-1">
+                                    <v-btn icon="mdi-delete" size="small" variant="text" @click="mcpHttpStore.removeServer(server.name)"></v-btn>
+                                </v-col>
+                            </template>
+                            <v-col cols="12" class="py-1">
+                                <v-btn size="small" variant="outlined" prepend-icon="mdi-plus" @click="mcpDialogNew()">Add Server</v-btn>
+                                <v-btn size="small" variant="flat" color="primary" class="ml-2" prepend-icon="mdi-lan-connect" :loading="mcpConnecting" @click="mcpReconnect()">Connect</v-btn>
+                            </v-col>
+                        </v-row>
+
                         <!-- Dialog Btn -->
                         <v-card-actions>
                             <v-file-input prepend-icon="" prepend-inner-icon="mdi-upload" class="mr-2"
@@ -1067,6 +1088,11 @@
             getters: {
                 getServers: () => {
                     console.log('MCP:', window.mcpServers)
+                    // touch reactive mcpHttpStore state so this computed re-evaluates when
+                    // browser-configured MCP servers are added or connected (window.mcpServers itself is not reactive)
+                    const http = useMcpHttpStore()
+                    void http.servers.length
+                    void http.version
                     return window.mcpServers
                 },
             },
@@ -1091,8 +1117,12 @@
                 loadTools: function () {
                     this.loading = true
                     try {
+                        if (!this.getServers) { // no servers configured: keep table empty instead of throwing null.map
+                            this.loading = false
+                            return
+                        }
                         this.listTools().then((tools) => {
-                            this.serverTools = tools.map(tool => {
+                            this.serverTools = (tools || []).map(tool => {
                                 return {
                                     name: tool.function.name,
                                     description: tool.function.description
@@ -1201,6 +1231,99 @@
                             text: string
                         }]
                     }
+                }
+            },
+        });
+
+        // Browser-native MCP over Streamable HTTP: backs window.mcpServers entries
+        // with JSON-RPC 2.0, so the existing mcpStore/agentic loop work unchanged.
+        const useMcpHttpStore = defineStore("mcpHttpStore", {
+            state: () => ({
+                servers: [], // [{name, url, enabled}]
+                sessions: {}, // name -> mcp-session-id
+                nextId: 1,
+                version: 0, // bumped after connect so reactive readers re-check window.mcpServers
+            }),
+            persist: {
+                enabled: true,
+                strategies: [{ storage: localStorage }],
+            },
+            actions: {
+                addServer(name, url) {
+                    if (!name || !url) return
+                    this.servers.push({ name, url, enabled: true })
+                },
+                removeServer(name) {
+                    this.servers = this.servers.filter(s => s.name !== name)
+                    delete window.mcpServers?.[name]
+                    delete this.sessions[name]
+                },
+                async rpc(name, method, params, notify) {
+                    const server = this.servers.find(s => s.name === name)
+                    if (!server) throw new Error(`MCP server '${name}' not configured`)
+                    const headers = {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json, text/event-stream'
+                    }
+                    if (this.sessions[name]) headers['MCP-Session-Id'] = this.sessions[name]
+                    const body = { jsonrpc: '2.0', method, id: notify ? undefined : this.nextId++ }
+                    if (params !== undefined) body.params = params
+                    const response = await fetch(server.url, { method: 'POST', headers, body: JSON.stringify(body) })
+                    const sessionId = response.headers.get('mcp-session-id')
+                    if (sessionId) this.sessions[name] = sessionId
+                    if (notify) return null
+                    const contentType = response.headers.get('content-type') || ''
+                    if (!response.ok) throw new Error(`MCP HTTP ${response.status} from '${name}'`)
+                    if (contentType.includes('text/event-stream')) {
+                        // SSE: resolve with the JSON-RPC response carrying our id
+                        const text = await response.text()
+                        for (const line of text.split('\n')) {
+                            const trimmed = line.trim()
+                            if (!trimmed.startsWith('data:')) continue
+                            const payload = trimmed.slice(5).trim()
+                            if (!payload || payload === '[DONE]') continue
+                            try {
+                                const parsed = JSON.parse(payload)
+                                if (parsed.id === body.id) {
+                                    if (parsed.error) throw new Error(`MCP error ${parsed.error.code}: ${parsed.error.message}`)
+                                    return parsed.result
+                                }
+                            } catch (e) {
+                                if (e instanceof SyntaxError) continue
+                                throw e
+                            }
+                        }
+                        throw new Error(`MCP: no response for ${method} from '${name}'`)
+                    }
+                    const parsed = await response.json()
+                    if (parsed.error) throw new Error(`MCP error ${parsed.error.code}: ${parsed.error.message}`)
+                    return parsed.result
+                },
+                async connectServer(server) {
+                    const result = await this.rpc(server.name, 'initialize', {
+                        protocolVersion: '2025-03-26',
+                        capabilities: {},
+                        clientInfo: { name: 'chat-ui-browser', version: '1.0.0' }
+                    })
+                    await this.rpc(server.name, 'notifications/initialized', undefined, true)
+                    window.mcpServers = window.mcpServers || {}
+                    window.mcpServers[server.name] = {
+                        tools: {
+                            list: async () => ({ tools: (await this.rpc(server.name, 'tools/list')).tools || [] }),
+                            call: async (params) => await this.rpc(server.name, 'tools/call', params)
+                        }
+                    }
+                    return result
+                },
+                async connectAll() {
+                    for (const server of this.servers.filter(s => s.enabled !== false)) {
+                        try {
+                            await this.connectServer(server)
+                        } catch (error) {
+                            console.error(`MCP server '${server.name}' failed to connect:`, error)
+                        }
+                    }
+                    this.version++ // invalidate cached getServers
                 }
             },
         });
@@ -1658,10 +1781,23 @@
                 TuuiChatBox,
                 TuuiChatCard
             },
+            async mounted() {
+                // connect browser-configured MCP servers at startup, then refresh UI state
+                try {
+                    const mcpHttpStore = useMcpHttpStore();
+                    await mcpHttpStore.connectAll();
+                    if (window.mcpServers && Object.keys(window.mcpServers).length > 0) {
+                        useMcpStore().loadTools();
+                    }
+                } catch (error) {
+                    console.error('MCP startup connect failed:', error);
+                }
+            },
             setup() {
 
                 const snackbarStore = useSnackbarStore();
                 const mcpStore = useMcpStore();
+                const mcpHttpStore = useMcpHttpStore();
                 const agentStore = useAgentStore();
                 const settingStore = useSettingStore();
                 const promptStore = usePromptStore();
@@ -2374,6 +2510,25 @@
 
                 const configFile = ref(null)
 
+                const mcpConnecting = ref(false)
+                const mcpDialogNew = () => {
+                    let n = mcpHttpStore.servers.length + 1
+                    let name = `mcp-${n}`
+                    while (mcpHttpStore.servers.some(s => s.name === name)) name = `mcp-${++n}`
+                    mcpHttpStore.addServer(name, 'http://127.0.0.1:8080/mcp')
+                }
+                const mcpReconnect = async () => {
+                    mcpConnecting.value = true
+                    try {
+                        await mcpHttpStore.connectAll()
+                        if (window.mcpServers && Object.keys(window.mcpServers).length > 0) {
+                            mcpStore.loadTools()
+                        }
+                    } finally {
+                        mcpConnecting.value = false
+                    }
+                }
+
                 watch(configFile, (newValue, oldValue) => {
                     if (newValue) {
 
@@ -2440,6 +2595,10 @@
                     agentStore,
                     snackbarStore,
                     mcpStore,
+                    mcpHttpStore,
+                    mcpConnecting,
+                    mcpDialogNew,
+                    mcpReconnect,
 
                     messageStore,
                     defaultChoiceStore,
