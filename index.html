@@ -365,6 +365,9 @@
                                 v-tooltip:end="$t('$vuetify.dataIterator.q.title')">
                             </v-btn>
                         </v-badge>
+                        <v-btn key="5" @click="toggleTheme()" variant="elevated"
+                            :icon="settingStore.darkMode ? 'mdi-weather-sunny' : 'mdi-weather-night'"
+                            v-tooltip:end="'Theme'"></v-btn>
                     </v-speed-dial>
                     <v-container>
                         <v-row>
@@ -1576,7 +1579,12 @@
 
                 toolboxShow: false,
                 fontStatus: false,
+                darkMode: false,
             }),
+            persist: {
+                enabled: true,
+                strategies: [{ storage: localStorage }],
+            },
             actions: {
                 initDialog() {
                     this.apiKeyShow = false; // hide api key
@@ -1896,6 +1904,13 @@
                 const skillStore = useSkillStore();
                 const agentStore = useAgentStore();
                 const settingStore = useSettingStore();
+                // light/dark theme: Vuetify's built-in themes, preference persisted in settingStore
+                const vuetifyTheme = Vuetify.useTheme();
+                vuetifyTheme.global.name.value = settingStore.darkMode ? 'dark' : 'light';
+                const toggleTheme = () => {
+                    settingStore.darkMode = !settingStore.darkMode;
+                    vuetifyTheme.global.name.value = settingStore.darkMode ? 'dark' : 'light';
+                };
                 const promptStore = usePromptStore();
                 const resourceStore = useResourceStore();
 
@@ -2711,6 +2726,7 @@
                     profileLoad,
                     profileDelete,
                     skillStore,
+                    toggleTheme,
 
                     messageStore,
                     defaultChoiceStore,
