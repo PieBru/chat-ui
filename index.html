@@ -509,7 +509,7 @@
                             clearable hide-details
                             @click:append-inner="settingStore.apiKeyShow = !settingStore.apiKeyShow"></v-text-field>
 
-                        <v-expansion-panels static tile variant="accordion" class="px-2 mb-4">
+                        <v-expansion-panels static tile variant="accordion" multiple class="px-2 mb-4">
                             <v-expansion-panel>
                                 <v-expansion-panel-title v-slot="{ expanded }">
                                     <v-icon icon="mdi-web" start></v-icon>
@@ -644,6 +644,27 @@
                                 </v-expansion-panel-text>
                             </v-expansion-panel>
                         </v-expansion-panels>
+
+                        <!-- Endpoint profiles -->
+                        <v-row class="px-3 mt-2 mb-1" align="center">
+                            <v-col cols="12" class="text-subtitle-2 px-0 pb-0">Endpoint Profiles</v-col>
+                            <v-col cols="5" class="py-1">
+                                <v-text-field density="compact" variant="outlined" label="Profile name" v-model="profileName" hide-details></v-text-field>
+                            </v-col>
+                            <v-col cols="3" class="py-1">
+                                <v-btn size="small" variant="outlined" prepend-icon="mdi-content-save" block @click="profileSave()">Save</v-btn>
+                            </v-col>
+                            <v-col cols="4" class="py-1">
+                                <v-combobox density="compact" variant="outlined" label="Load profile" :items="profileStore.profiles.map(p => p.name)"
+                                    v-model="profileSelected" hide-details></v-combobox>
+                            </v-col>
+                            <v-col cols="6" class="py-1">
+                                <v-btn size="small" variant="tonal" prepend-icon="mdi-upload" block @click="profileLoad()">Load</v-btn>
+                            </v-col>
+                            <v-col cols="6" class="py-1">
+                                <v-btn size="small" variant="text" color="error" prepend-icon="mdi-delete" block @click="profileDelete()">Delete</v-btn>
+                            </v-col>
+                        </v-row>
 
                         <!-- MCP servers (Streamable HTTP) -->
                         <v-row class="px-3 mt-2 mb-1" align="center">
@@ -1235,6 +1256,35 @@
             },
         });
 
+        // Named endpoint profiles: snapshots of chatbotStore, switchable from the config dialog.
+        const useProfileStore = defineStore("profileStore", {
+            state: () => ({
+                profiles: [], // [{name, snapshot}]
+            }),
+            persist: {
+                enabled: true,
+                strategies: [{ storage: localStorage }],
+            },
+            actions: {
+                save(name, chatbotStore) {
+                    if (!name) return
+                    const keys = ['apiKey', 'url', 'path', 'model', 'authPrefix', 'max_tokens_type', 'max_tokens_value', 'temperature', 'top_p', 'method', 'stream', 'thinking', 'reasoning_effort']
+                    const snapshot = {}
+                    keys.forEach(k => snapshot[k] = chatbotStore[k])
+                    const existing = this.profiles.find(p => p.name === name)
+                    if (existing) existing.snapshot = snapshot
+                    else this.profiles.push({ name, snapshot })
+                },
+                apply(name, chatbotStore) {
+                    const profile = this.profiles.find(p => p.name === name)
+                    if (profile) chatbotStore.updateStoreFromJSON(JSON.parse(JSON.stringify(profile.snapshot)))
+                },
+                remove(name) {
+                    this.profiles = this.profiles.filter(p => p.name !== name)
+                },
+            },
+        });
+
         // Browser-native MCP over Streamable HTTP: backs window.mcpServers entries
         // with JSON-RPC 2.0, so the existing mcpStore/agentic loop work unchanged.
         const useMcpHttpStore = defineStore("mcpHttpStore", {
@@ -1798,6 +1848,7 @@
                 const snackbarStore = useSnackbarStore();
                 const mcpStore = useMcpStore();
                 const mcpHttpStore = useMcpHttpStore();
+                const profileStore = useProfileStore();
                 const agentStore = useAgentStore();
                 const settingStore = useSettingStore();
                 const promptStore = usePromptStore();
@@ -2511,6 +2562,24 @@
                 const configFile = ref(null)
 
                 const mcpConnecting = ref(false)
+                const profileName = ref('')
+                const profileSelected = ref(null)
+                const profileSave = () => {
+                    if (profileName.value) {
+                        profileStore.save(profileName.value, chatbotStore)
+                    }
+                }
+                const profileLoad = () => {
+                    if (profileSelected.value) {
+                        profileStore.apply(profileSelected.value, chatbotStore)
+                    }
+                }
+                const profileDelete = () => {
+                    if (profileSelected.value) {
+                        profileStore.remove(profileSelected.value)
+                        profileSelected.value = null
+                    }
+                }
                 const mcpDialogNew = () => {
                     let n = mcpHttpStore.servers.length + 1
                     let name = `mcp-${n}`
@@ -2599,6 +2668,12 @@
                     mcpConnecting,
                     mcpDialogNew,
                     mcpReconnect,
+                    profileStore,
+                    profileName,
+                    profileSelected,
+                    profileSave,
+                    profileLoad,
+                    profileDelete,
 
                     messageStore,
                     defaultChoiceStore,
