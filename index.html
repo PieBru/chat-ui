@@ -607,6 +607,10 @@
                                             :label="$t('$vuetify.dataIterator.i.mcp')" density='compact'
                                             color="primary">
                                         </v-checkbox>
+                                        <v-combobox v-if="skillStore.skills.length" class="px-2" density='compact'
+                                            label="Skill" clearable :items="skillStore.skills.map(s => s.name)"
+                                            v-model="skillStore.selected" variant="outlined">
+                                        </v-combobox>
                                     </v-row>
                                     <v-row class="px-3 mt-4 mb-0">
                                         <v-combobox class="px-2" density='compact'
@@ -644,6 +648,26 @@
                                 </v-expansion-panel-text>
                             </v-expansion-panel>
                         </v-expansion-panels>
+
+                        <!-- Skills -->
+                        <v-row class="px-3 mt-2 mb-1" align="center">
+                            <v-col cols="12" class="text-subtitle-2 px-0 pb-0">Skills (instruction packs, injectable as system prompt)</v-col>
+                            <template v-for="(skill, idx) in skillStore.skills" :key="idx">
+                                <v-col cols="4" class="py-1">
+                                    <!-- shortcut: renaming a selected skill detaches it from new completions -->
+                                    <v-text-field density="compact" variant="outlined" label="Skill name" v-model="skill.name" hide-details></v-text-field>
+                                </v-col>
+                                <v-col cols="7" class="py-1">
+                                    <v-textarea density="compact" variant="outlined" label="Instructions" v-model="skill.instructions" rows="2" auto-grow hide-details></v-textarea>
+                                </v-col>
+                                <v-col cols="1" class="py-1">
+                                    <v-btn icon="mdi-delete" size="small" variant="text" @click="skillStore.remove(skill.name)"></v-btn>
+                                </v-col>
+                            </template>
+                            <v-col cols="12" class="py-1">
+                                <v-btn size="small" variant="outlined" prepend-icon="mdi-plus" @click="skillStore.add()">Add Skill</v-btn>
+                            </v-col>
+                        </v-row>
 
                         <!-- Endpoint profiles -->
                         <v-row class="px-3 mt-2 mb-1" align="center">
@@ -1285,6 +1309,42 @@
             },
         });
 
+        // Skills: reusable instruction packs injected as a system message at request time.
+        const useSkillStore = defineStore("skillStore", {
+            state: () => ({
+                skills: [], // [{name, instructions}]
+                selected: null, // name of the skill applied to new completions
+            }),
+            persist: {
+                enabled: true,
+                strategies: [{ storage: localStorage }],
+            },
+            actions: {
+                add() {
+                    let n = this.skills.length + 1
+                    let name = `skill-${n}`
+                    while (this.skills.some(s => s.name === name)) name = `skill-${++n}`
+                    this.skills.push({ name, instructions: '' })
+                },
+                remove(name) {
+                    this.skills = this.skills.filter(s => s.name !== name)
+                    if (this.selected === name) this.selected = null
+                },
+                inject(messages) {
+                    // prepend the selected skill's instructions as a system message;
+                    // merge into an existing system message so chat templates stay single-system
+                    const skill = this.skills.find(s => s.name === this.selected)
+                    if (!skill || !skill.instructions || !messages.length) return messages
+                    if (messages[0].role === 'system') {
+                        const copy = [...messages]
+                        copy[0] = { ...copy[0], content: skill.instructions + '\n\n' + copy[0].content }
+                        return copy
+                    }
+                    return [{ role: 'system', content: skill.instructions }, ...messages]
+                },
+            },
+        });
+
         // Browser-native MCP over Streamable HTTP: backs window.mcpServers entries
         // with JSON-RPC 2.0, so the existing mcpStore/agentic loop work unchanged.
         const useMcpHttpStore = defineStore("mcpHttpStore", {
@@ -1849,6 +1909,7 @@
                 const mcpStore = useMcpStore();
                 const mcpHttpStore = useMcpHttpStore();
                 const profileStore = useProfileStore();
+                const skillStore = useSkillStore();
                 const agentStore = useAgentStore();
                 const settingStore = useSettingStore();
                 const promptStore = usePromptStore();
@@ -2225,7 +2286,7 @@
                         if (chatbotStore.apiKey) headers.Authorization = `${chatbotStore.authPrefix} ${chatbotStore.apiKey}`
 
                         const body = {
-                            messages: agentStore.promptMessage(conversation),
+                            messages: skillStore.inject(agentStore.promptMessage(conversation)),
                             model: chatbotStore.model,
                             stream: chatbotStore.stream,
                         }
@@ -2674,6 +2735,7 @@
                     profileSave,
                     profileLoad,
                     profileDelete,
+                    skillStore,
 
                     messageStore,
                     defaultChoiceStore,
